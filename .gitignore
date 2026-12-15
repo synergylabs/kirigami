@@ -162,3 +162,10 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 .idea/
 
+
+# Local scene audio artifacts
+/.tools/
+/.venv-scene/
+/experiments/tf_kirigami/results/
+kirigami-hearing-*.json
+private-key.json

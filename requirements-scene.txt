@@ -1,0 +1,7 @@
+numpy==1.26.4
+scipy==1.10.1
+torch==2.2.0
+einops==0.8.1
+rotary-embedding-torch==0.8.9
+safetensors==0.6.2
+huggingface-hub==2.4.0

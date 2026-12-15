@@ -1,5 +1,7 @@
 # Kirigami: Lightweight Speech Filtering for Privacy-Preserving Activity Recognition using Audio
 
+Optional: [Offline WAV scene filter](SCENE_AUDIO.md) requires verification and does not guarantee privacy.
+
 [[paper (IMWUT 2024)](https://dl.acm.org/doi/10.1145/3643502)]
 
 **Authors:**

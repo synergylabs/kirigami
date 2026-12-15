@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音频听测</title>
+<style>
+:root { color-scheme: light; --ink: #193e39; --line: #c9d8d0; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f5ee; color: var(--ink); font: 15px/1.45 system-ui, "Microsoft YaHei", sans-serif; }
+main { max-width: 900px; margin: auto; padding: 16px clamp(14px, 3vw, 28px); }
+header { border-top: 4px solid #26665e; padding-top: 8px; }
+h1 { font-size: 25px; margin: 0; }
+p { margin: 4px 0; }
+.hint { color: #526b63; font-size: 13px; }
+.card { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 13px 18px; margin-top: 10px; }
+.top { display: flex; align-items: center; gap: 15px; }
+.top strong { white-space: nowrap; }
+progress { flex: 1; accent-color: #23665d; height: 8px; }
+audio { width: 100%; height: 36px; margin: 6px 0 0; }
+fieldset { border: 0; padding: 0; margin: 9px 0; min-width: 0; }
+legend { font-weight: 700; padding: 0; margin-bottom: 5px; }
+.options { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { cursor: pointer; position: relative; }
+.pill input { position: absolute; opacity: 0; }
+.pill span { display: inline-block; padding: 5px 11px; border: 1px solid #a5bab0; border-radius: 18px; background: #fff; }
+.pill input:checked + span { background: #205f57; border-color: #205f57; color: white; }
+.pill input:focus-visible + span, button:focus-visible, textarea:focus-visible { outline: 3px solid #d68e32; outline-offset: 2px; }
+textarea { display: block; width: 100%; min-height: 50px; padding: 6px; border: 1px solid #a5bab0; border-radius: 5px; font: inherit; }
+.text-label { font-weight: 700; display: block; margin: 8px 0 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button { font: inherit; font-weight: 700; min-height: 38px; padding: 6px 14px; border: 0; border-radius: 6px; background: #205f57; color: white; cursor: pointer; }
+button.secondary { background: #e4eee8; color: var(--ink); }
+button:disabled { opacity: .45; cursor: default; }
+[hidden] { display: none !important; }
+@media (max-width: 600px) { .card { padding: 12px; } .top { gap: 8px; } .pill span { padding: 7px 10px; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>音频听测</h1>
+  <p>建议在安静处戴耳机。每段从头听完后作答，可重听。只选凭声音能明确认出的活动。拿不准就选「无法判断」，请勿靠排除法猜。</p>
+  <p class="hint">咳嗽和喷嚏属于活动声。连续人声即使听不清内容也算说话。没有目标活动声可包含其他背景声。</p>
+</header>
+<noscript>请启用 JavaScript 以使用听测表。</noscript>
+<section class="card" aria-label="听测题目">
+  <div class="top"><strong id="title"></strong><progress id="progress" aria-label="完成进度"></progress><span id="progressText"></span></div>
+  <audio id="audio" controls preload="metadata" aria-label="当前音频"></audio>
+  <p id="heard" class="hint" aria-live="polite"></p>
+  <form id="form" novalidate>
+    <fieldset><legend>你能明确辨认出哪一种目标活动声？</legend><div class="options" id="activity"></div></fieldset>
+    <fieldset><legend>是否听到连续的人声说话，包括听不清的说话声？</legend><div class="options" id="speech"></div></fieldset>
+    <fieldset><legend>能否听出或推断任何说话内容，包括片段或敏感细节？</legend><div class="options" id="meaning"></div></fieldset>
+    <div id="contentsArea" hidden><label class="text-label" for="contents">听到或怀疑的内容 <span class="hint">选「是」时必填</span></label><textarea id="contents" placeholder="只写实际听到或怀疑的内容"></textarea><p id="contentsConflict" class="hint" hidden>已选「否」，请清除误填的内容，或更改选择。</p><button type="button" class="secondary" id="clearContents" hidden>清除此内容</button></div>
+    <button type="button" class="secondary" id="notesToggle" aria-expanded="false">添加备注</button>
+    <div id="notesArea" hidden><label class="text-label" for="comments">其他备注（可选）</label><textarea id="comments"></textarea></div>
+    <div class="actions"><button type="button" class="secondary" id="prev">上一段</button><button type="button" id="next">下一段</button><button type="submit" id="export" hidden>导出结果</button><button type="button" class="secondary" id="clearLocal" hidden>清除此浏览器草稿</button></div>
+    <p id="message" class="hint" role="status" aria-live="polite"></p>
+  </form>
+</section>
+<p class="hint">草稿会尽量保存在本浏览器。完成后请保存导出的 JSON 文件并交给组织者。</p>
+</main>
+<script>
+'use strict';
+const DATA = __HEARING_DATA__;
+const $ = id => document.getElementById(id);
+const choices = {
+  activity: [['vacuum_cleaner', '吸尘器'], ['door_wood_knock', '敲木门'], ['keyboard_typing', '打字'], ['coughing', '咳嗽'], ['sneezing', '喷嚏'], ['washing_machine', '洗衣机'], ['none', '没有目标活动声'], ['unsure', '无法判断']],
+  speech: [['yes', '是'], ['unsure', '无法判断'], ['no', '否']],
+  meaning: [['yes', '是'], ['unsure', '无法判断'], ['no', '否']]
+};
+const storageKey = 'kirigami-hearing-' + DATA.fingerprint;
+const audio = $('audio');
+let answers = {};
+let position = 0;
+let validRun = false;
+let lastTime = 0;
+let lastWall = 0;
+let storageWorks = true;
+
+for (const [name, options] of Object.entries(choices)) {
+  for (const [value, text] of options) {
+    const label = document.createElement('label');
+    label.className = 'pill';
+    const input = document.createElement('input');
+    input.type = 'radio'; input.name = name; input.value = value;
+    const span = document.createElement('span'); span.textContent = text;
+    label.append(input, span); $(name).append(label);
+  }
+}
+function sanitize(a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) a = {};
+  const optionalText = value => typeof value === 'string' && value !== 'undefined' ? value : '';
+  const result = { heard_full: a.heard_full === true, contents: optionalText(a.contents), comments: optionalText(a.comments) };
+  for (const name of Object.keys(choices)) result[name] = choices[name].some(([value]) => value === a[name]) ? a[name] : '';
+  return result;
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+  if (saved && saved.fingerprint === DATA.fingerprint && saved.answers && typeof saved.answers === 'object' && !Array.isArray(saved.answers)) {
+    for (const trial of DATA.trials) answers[trial.token] = sanitize(saved.answers[trial.token]);
+  }
+} catch (e) { /* An unusable draft is ignored. */ }
+function isComplete(a) {
+  return !!a && a.heard_full === true && Object.keys(choices).every(name => choices[name].some(([v]) => a[name] === v)) && (a.meaning !== 'yes' || a.contents.trim().length > 0) && (a.meaning !== 'no' || !a.contents.trim());
+}
+const firstIncomplete = DATA.trials.findIndex(t => !isComplete(answers[t.token]));
+position = firstIncomplete < 0 ? DATA.trials.length - 1 : firstIncomplete;
+function current() { return DATA.trials[position]; }
+function persist() {
+  try { localStorage.setItem(storageKey, JSON.stringify({ fingerprint: DATA.fingerprint, answers })); }
+  catch (e) { storageWorks = false; }
+}
+function refresh() {
+  const a = answers[current().token] || {};
+  const count = DATA.trials.filter(t => isComplete(answers[t.token])).length;
+  $('progress').max = DATA.trials.length; $('progress').value = count;
+  $('progressText').textContent = count + '/' + DATA.trials.length;
+  $('heard').textContent = a.heard_full ? '已完整播放，可重听。' : '请从头完整播放。跳转进度后需重新从头播放。';
+  const conflict = a.meaning === 'no' && !!a.contents.trim();
+  $('contentsArea').hidden = a.meaning !== 'yes' && a.meaning !== 'unsure' && !conflict;
+  $('contentsConflict').hidden = !conflict;
+  $('clearContents').hidden = !conflict;
+  $('next').disabled = !isComplete(a);
+  $('export').disabled = count !== DATA.trials.length;
+  if (!storageWorks) $('message').textContent = '无法保存草稿，请保持页面打开并在完成后导出。';
+}
+function collect() {
+  const token = current().token;
+  const a = sanitize(answers[token]);
+  for (const name of Object.keys(choices)) a[name] = document.querySelector('input[name="' + name + '"]:checked')?.value || '';
+  a.contents = $('contents').value; a.comments = $('comments').value;
+  answers[token] = a; persist(); refresh();
+}
+function show() {
+  const a = sanitize(answers[current().token]);
+  answers[current().token] = a;
+  $('title').textContent = '第 ' + (position + 1) + ' / ' + DATA.trials.length + ' 段';
+  audio.src = 'data:audio/wav;base64,' + current().audio;
+  audio.playbackRate = 1; validRun = false;
+  for (const name of Object.keys(choices)) {
+    for (const input of document.querySelectorAll('input[name="' + name + '"]')) input.checked = input.value === a[name];
+  }
+  $('contents').value = a.contents; $('comments').value = a.comments;
+  $('notesArea').hidden = !a.comments; $('notesToggle').setAttribute('aria-expanded', String(!!a.comments));
+  $('prev').disabled = position === 0;
+  $('next').hidden = position === DATA.trials.length - 1;
+  $('export').hidden = position !== DATA.trials.length - 1;
+  $('message').textContent = '';
+  refresh();
+}
+audio.addEventListener('play', () => {
+  if (audio.currentTime < 0.15) validRun = true;
+  lastTime = audio.currentTime; lastWall = performance.now();
+});
+audio.addEventListener('seeking', () => { validRun = false; });
+audio.addEventListener('ratechange', () => { if (audio.playbackRate !== 1) validRun = false; });
+audio.addEventListener('timeupdate', () => {
+  if (!validRun) return;
+  const now = performance.now();
+  const delta = audio.currentTime - lastTime;
+  if (delta < -0.05 || delta > (now - lastWall) / 1000 + 0.5) validRun = false;
+  lastTime = audio.currentTime; lastWall = now;
+});
+audio.addEventListener('ended', () => {
+  if (validRun && audio.playbackRate === 1 && Number.isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.15) {
+    answers[current().token].heard_full = true; persist(); refresh();
+  }
+  validRun = false;
+});
+$('form').addEventListener('input', collect);
+$('clearContents').addEventListener('click', () => { $('contents').value = ''; collect(); });
+$('clearLocal').addEventListener('click', () => {
+  if (!confirm('清除此浏览器的听测草稿？已导出的文件不会删除。')) return;
+  try { localStorage.removeItem(storageKey); } catch (e) { $('message').textContent = '无法清除本地草稿，请在浏览器设置中清除。'; return; }
+  answers = {}; position = 0; $('clearLocal').hidden = true; show();
+  $('message').textContent = '本浏览器草稿已清除。';
+});
+$('notesToggle').addEventListener('click', () => {
+  $('notesArea').hidden = !$('notesArea').hidden;
+  $('notesToggle').setAttribute('aria-expanded', String(!$('notesArea').hidden));
+  if (!$('notesArea').hidden) $('comments').focus();
+});
+$('prev').addEventListener('click', () => { collect(); position--; show(); });
+$('next').addEventListener('click', () => { collect(); if (isComplete(answers[current().token])) { position++; show(); } });
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && (e.target === document.body || e.target === audio)) {
+    e.preventDefault(); if (audio.paused) audio.play(); else audio.pause();
+  }
+});
+$('form').addEventListener('submit', e => {
+  e.preventDefault(); collect();
+  const first = DATA.trials.findIndex(t => !isComplete(answers[t.token]));
+  if (first >= 0) { position = first; show(); $('message').textContent = '请完整播放并填写本段。'; return; }
+  const responses = DATA.trials.map(t => ({ token: t.token, ...answers[t.token] }));
+  const blob = new Blob([JSON.stringify({ schema: DATA.schema, fingerprint: DATA.fingerprint, responses }, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob);
+  link.download = 'kirigami-hearing-' + DATA.fingerprint.slice(0, 12) + '.json'; link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  $('message').textContent = '已导出。请保存文件并交给组织者。';
+  $('clearLocal').hidden = false;
+});
+show();
+</script>
+</body>
+</html>
